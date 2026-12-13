@@ -236,9 +236,13 @@ namespace FiyiPOS.Mailing
             message.Body    = new TextPart("html") { Text = htmlBody };
 
             using var client = new SmtpClient();
-            await client.ConnectAsync(host, port,
-                useSsl ? SecureSocketOptions.SslOnConnect
-                       : SecureSocketOptions.StartTlsWhenAvailable);
+            SecureSocketOptions socketOptions = useSsl
+                ? SecureSocketOptions.SslOnConnect
+                : port == 25
+                    ? SecureSocketOptions.None
+                    : SecureSocketOptions.StartTls;
+
+            await client.ConnectAsync(host, port, socketOptions);
 
             if (!string.IsNullOrEmpty(user))
                 await client.AuthenticateAsync(user, pass);

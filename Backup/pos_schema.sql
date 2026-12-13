@@ -13,11 +13,28 @@
 -- ====================================================================
 
 -- ────────────────────────────────────────────────────────────────────
+-- System.Failure — Registro de errores de la aplicación
+-- ────────────────────────────────────────────────────────────────────
+CREATE TABLE dbo.[System.Failure] (
+    FailureId                 BIGINT        IDENTITY(1,1) PRIMARY KEY,
+    DateTimeCreation          DATETIME      NOT NULL,
+    DateTimeLastModification  DATETIME      NOT NULL,
+    UserCreationId            BIGINT        NOT NULL,
+    UserLastModificationId    BIGINT        NOT NULL,
+    Active                    TINYINT       NOT NULL,
+    Message                   VARCHAR(MAX)  NOT NULL,
+    EmergencyLevel            BIGINT        NOT NULL,
+    StackTrace                VARCHAR(MAX)  NOT NULL,
+    Source                    VARCHAR(MAX)  NOT NULL,
+    Comment                   VARCHAR(MAX)  NOT NULL
+);
+
+-- ────────────────────────────────────────────────────────────────────
 -- 1. Store — Tienda / Sucursal
 --    Representa el local físico donde opera el POS.
 --    Permite escalar a múltiples sucursales sin rediseño.
 -- ────────────────────────────────────────────────────────────────────
-CREATE TABLE Store (
+CREATE TABLE dbo.Store (
     StoreId        BIGINT        IDENTITY(1,1) PRIMARY KEY,
     Name           VARCHAR(150)  NOT NULL,   -- Nombre visible del local ("Librería Central")
     Address        VARCHAR(300)  NULL,       -- Dirección física completa
@@ -26,7 +43,8 @@ CREATE TABLE Store (
     LogoUrl        VARCHAR(500)  NULL,       -- URL del logo que aparece en tickets impresos
     Active         TINYINT       NOT NULL DEFAULT 1,
     CreatedAt      DATETIME      NOT NULL DEFAULT GETDATE(),
-    BillingDueDate DATETIME      NULL        -- Fecha límite de pago de suscripción mensual
+    BillingDueDate DATETIME      NULL,       -- Fecha límite de pago de suscripción mensual
+    ClaudeApiKey   VARCHAR(500)  NULL        -- API key de Claude asociada a la sucursal
 );
 
 -- ────────────────────────────────────────────────────────────────────
@@ -34,7 +52,7 @@ CREATE TABLE Store (
 --    Agrupa los productos en familias (Útiles, Golosinas, Revistas…).
 --    Facilita búsquedas, reportes y acomodo visual del catálogo.
 -- ────────────────────────────────────────────────────────────────────
-CREATE TABLE Category (
+CREATE TABLE dbo.Category (
     CategoryId  BIGINT        IDENTITY(1,1) PRIMARY KEY,
     Name        VARCHAR(100)  NOT NULL,   -- Nombre de la categoría ("Papelería", "Snacks")
     Description VARCHAR(300)  NULL,       -- Descripción opcional para el operador
@@ -48,7 +66,7 @@ CREATE TABLE Category (
 --    Multi-tenant (2026-07-22): cada Store administra sus propias
 --    unidades desde Administrador → Unidades de medida (solo rol admin).
 -- ────────────────────────────────────────────────────────────────────
-CREATE TABLE Unit (
+CREATE TABLE dbo.[FiyiPOS.Catalogo.Unit] (
     UnitId          BIGINT       IDENTITY(1,1) PRIMARY KEY,
     StoreId         BIGINT       NOT NULL REFERENCES Store(StoreId),
     Name            VARCHAR(50)  NOT NULL,   -- Nombre completo ("Kilogramo", "Pieza")
@@ -61,7 +79,7 @@ CREATE TABLE Unit (
 --    Empresas o personas que surten el inventario.
 --    Se vincula a compras y entradas de mercancía.
 -- ────────────────────────────────────────────────────────────────────
-CREATE TABLE Supplier (
+CREATE TABLE dbo.Supplier (
     SupplierId               BIGINT        IDENTITY(1,1) PRIMARY KEY,
     StoreId                  BIGINT        NOT NULL REFERENCES Store(StoreId),
     DateTimeCreation         DATETIME      NOT NULL,
@@ -83,7 +101,7 @@ CREATE TABLE Supplier (
 --    Personas que usan el POS. "Le atiende: X" del encabezado.
 --    El rol define qué puede ver o hacer cada usuario.
 -- ────────────────────────────────────────────────────────────────────
-CREATE TABLE SystemUser (
+CREATE TABLE dbo.SystemUser (
     SystemUserId                BIGINT        IDENTITY(1,1) PRIMARY KEY,
     Name                        VARCHAR(100)  NOT NULL,   -- Nombre completo del operador
     Username                    VARCHAR(200)  NOT NULL UNIQUE,
@@ -102,7 +120,7 @@ CREATE TABLE SystemUser (
 --     Permite que un operador acceda a múltiples sucursales.
 --     Todos los roles usan esta tabla para determinar sus sucursales.
 -- ────────────────────────────────────────────────────────────────────
-CREATE TABLE SystemUserStore (
+CREATE TABLE dbo.SystemUserStore (
     SystemUserId    BIGINT  NOT NULL REFERENCES SystemUser(SystemUserId) ON DELETE CASCADE,
     StoreId         BIGINT  NOT NULL REFERENCES Store(StoreId)          ON DELETE CASCADE,
     PRIMARY KEY (SystemUserId, StoreId)
@@ -114,7 +132,7 @@ CREATE TABLE SystemUserStore (
 --    Requerido para asignar créditos, emitir facturas y fidelización.
 --    Multi-tenant: cada cliente pertenece a una tienda (StoreId).
 -- ────────────────────────────────────────────────────────────────────
-CREATE TABLE Client (
+CREATE TABLE dbo.Client (
     ClientId                BIGINT          IDENTITY(1,1) PRIMARY KEY,
     StoreId                 BIGINT          NOT NULL REFERENCES Store(StoreId),
     DateTimeCreation        DATETIME        NOT NULL DEFAULT GETDATE(),
@@ -138,7 +156,7 @@ CREATE TABLE Client (
 -- 7. PaymentMethod — Método de pago
 --    Catálogo de formas de cobro: efectivo, tarjeta, transferencia…
 -- ────────────────────────────────────────────────────────────────────
-CREATE TABLE PaymentMethod (
+CREATE TABLE dbo.PaymentMethod (
     PaymentMethodId BIGINT       IDENTITY(1,1) PRIMARY KEY,
     Name            VARCHAR(50)  NOT NULL,   -- "Efectivo", "Tarjeta débito", "Transferencia"
     RequiresRef     TINYINT      NOT NULL DEFAULT 0,
@@ -152,7 +170,7 @@ CREATE TABLE PaymentMethod (
 -- 8. SaleStatus — Estado de la venta
 --    Catálogo pequeño: Completada, Pendiente, Cancelada.
 -- ────────────────────────────────────────────────────────────────────
-CREATE TABLE SaleStatus (
+CREATE TABLE dbo.SaleStatus (
     SaleStatusId    INT           IDENTITY(1,1) PRIMARY KEY,
     Name            VARCHAR(50)   NOT NULL    -- "Completada" | "Pendiente" | "Cancelada"
 );
@@ -162,7 +180,7 @@ CREATE TABLE SaleStatus (
 --    Permite tener precios diferenciados: público general vs mayoreo
 --    (botón F11 Mayoreo de la pantalla).
 -- ────────────────────────────────────────────────────────────────────
-CREATE TABLE PriceList (
+CREATE TABLE dbo.PriceList (
     PriceListId     BIGINT        IDENTITY(1,1) PRIMARY KEY,
     Name            VARCHAR(100)  NOT NULL,   -- "Precio Público", "Mayoreo", "VIP"
     Description     VARCHAR(300)  NULL,
@@ -173,11 +191,11 @@ CREATE TABLE PriceList (
 -- 10. Product — Producto
 --     El catálogo central del POS. Cada fila es un artículo vendible.
 -- ────────────────────────────────────────────────────────────────────
-CREATE TABLE Product (
+CREATE TABLE dbo.[FiyiPOS.Catalogo.Product] (
     ProductId           BIGINT          IDENTITY(1,1) PRIMARY KEY,
     StoreId             BIGINT          NOT NULL REFERENCES Store(StoreId),
     CategoryId          BIGINT          NULL REFERENCES Category(CategoryId),
-    UnitId              BIGINT          NULL REFERENCES Unit(UnitId),
+    UnitId              BIGINT          NULL REFERENCES [FiyiPOS.Catalogo.Unit](UnitId),
     Barcode             VARCHAR(50)     NULL,           -- Código de barras principal
     Name                VARCHAR(150)    NOT NULL,
     Description         VARCHAR(MAX)    NULL,            -- Descripción larga para catálogo
@@ -232,9 +250,9 @@ CREATE TABLE Product (
 --     Un mismo producto puede tener varios códigos (presentaciones,
 --     importado vs nacional, paquete individual vs caja).
 -- ────────────────────────────────────────────────────────────────────
-CREATE TABLE ProductBarcode (
+CREATE TABLE dbo.[FiyiPOS.Catalogo.ProductBarcode] (
     ProductBarcodeId    BIGINT       IDENTITY(1,1) PRIMARY KEY,
-    ProductId           BIGINT       NOT NULL REFERENCES Product(ProductId),
+    ProductId           BIGINT       NOT NULL REFERENCES [FiyiPOS.Catalogo.Product](ProductId),
     Barcode             VARCHAR(50)  NOT NULL,   -- Código alternativo escaneable
     Active              TINYINT      NOT NULL DEFAULT 1
 );
@@ -244,9 +262,9 @@ CREATE TABLE ProductBarcode (
 --     Tabla de intersección: define el precio de cada producto
 --     en cada lista (mayoreo, VIP, etc.).
 -- ────────────────────────────────────────────────────────────────────
-CREATE TABLE ProductPriceList (
+CREATE TABLE dbo.[FiyiPOS.Catalogo.ProductPriceList] (
     ProductPriceListId  BIGINT          IDENTITY(1,1) PRIMARY KEY,
-    ProductId           BIGINT          NOT NULL REFERENCES Product(ProductId),
+    ProductId           BIGINT          NOT NULL REFERENCES [FiyiPOS.Catalogo.Product](ProductId),
     PriceListId         BIGINT          NOT NULL REFERENCES PriceList(PriceListId),
     Price               NUMERIC(18,2)   NOT NULL,
     CONSTRAINT UQ_ProductPriceList UNIQUE (ProductId, PriceListId)
@@ -257,7 +275,7 @@ CREATE TABLE ProductPriceList (
 --     Cabecera de cada transacción. Un ticket = una fila aquí.
 --     Los artículos van en SaleDetail.
 -- ────────────────────────────────────────────────────────────────────
-CREATE TABLE Sale (
+CREATE TABLE dbo.Sale (
     SaleId              BIGINT          IDENTITY(1,1) PRIMARY KEY,
     StoreId             BIGINT          NOT NULL REFERENCES Store(StoreId),
     SystemUserId        BIGINT          NOT NULL REFERENCES SystemUser(SystemUserId),
@@ -283,10 +301,10 @@ CREATE TABLE Sale (
 --     Precio, Cant., Importe, Existencia).
 --     Guarda snapshot del precio y nombre al momento de la venta.
 -- ────────────────────────────────────────────────────────────────────
-CREATE TABLE SaleDetail (
+CREATE TABLE dbo.SaleDetail (
     SaleDetailId        BIGINT          IDENTITY(1,1) PRIMARY KEY,
     SaleId              BIGINT          NOT NULL REFERENCES Sale(SaleId),
-    ProductId           BIGINT          NOT NULL REFERENCES Product(ProductId),
+    ProductId           BIGINT          NOT NULL REFERENCES [FiyiPOS.Catalogo.Product](ProductId),
     BarcodeSnapshot     VARCHAR(50)     NULL,           -- Código escaneado en ese momento
     ProductNameSnapshot VARCHAR(150)    NOT NULL,       -- Nombre al momento de la venta (histórico)
     Quantity            NUMERIC(18,2)   NOT NULL,       -- Cant. vendida (permite fracciones)
@@ -301,7 +319,7 @@ CREATE TABLE SaleDetail (
 --     Una venta puede pagarse con múltiples métodos (ej: parte
 --     efectivo + parte tarjeta).
 -- ────────────────────────────────────────────────────────────────────
-CREATE TABLE SalePayment (
+CREATE TABLE dbo.SalePayment (
     SalePaymentId       BIGINT          IDENTITY(1,1) PRIMARY KEY,
     SaleId              BIGINT          NOT NULL REFERENCES Sale(SaleId),
     PaymentMethodId     BIGINT          NOT NULL REFERENCES PaymentMethod(PaymentMethodId),
@@ -314,7 +332,7 @@ CREATE TABLE SalePayment (
 --     Cuando el cliente no paga completo en el momento, se genera
 --     un crédito. El saldo se abona con CreditPayment.
 -- ────────────────────────────────────────────────────────────────────
-CREATE TABLE Credit (
+CREATE TABLE dbo.Credit (
     CreditId            BIGINT          IDENTITY(1,1) PRIMARY KEY,
     ClientId            BIGINT          NOT NULL REFERENCES Client(ClientId),
     SaleId              BIGINT          NULL REFERENCES Sale(SaleId),   -- NULL = crédito manual
@@ -332,7 +350,7 @@ CREATE TABLE Credit (
 --     Registra cada pago parcial que hace el cliente para saldar
 --     su cuenta de crédito.
 -- ────────────────────────────────────────────────────────────────────
-CREATE TABLE CreditPayment (
+CREATE TABLE dbo.CreditPayment (
     CreditPaymentId     BIGINT          IDENTITY(1,1) PRIMARY KEY,
     CreditId            BIGINT          NOT NULL REFERENCES Credit(CreditId),
     SystemUserId        BIGINT          NOT NULL REFERENCES SystemUser(SystemUserId),
@@ -347,7 +365,7 @@ CREATE TABLE CreditPayment (
 --     Registra la recepción de mercancía. Al confirmarla,
 --     el stock de los productos asociados aumenta automáticamente.
 -- ────────────────────────────────────────────────────────────────────
-CREATE TABLE Purchase (
+CREATE TABLE dbo.Purchase (
     PurchaseId          BIGINT          IDENTITY(1,1) PRIMARY KEY,
     StoreId             BIGINT          NOT NULL REFERENCES Store(StoreId),
     SupplierId          BIGINT          NOT NULL REFERENCES Supplier(SupplierId),
@@ -367,10 +385,10 @@ CREATE TABLE Purchase (
 -- 19. PurchaseDetail — Renglones de la compra
 --     Qué productos se compraron, en qué cantidad y a qué costo.
 -- ────────────────────────────────────────────────────────────────────
-CREATE TABLE PurchaseDetail (
+CREATE TABLE dbo.PurchaseDetail (
     PurchaseDetailId    BIGINT          IDENTITY(1,1) PRIMARY KEY,
     PurchaseId          BIGINT          NOT NULL REFERENCES Purchase(PurchaseId),
-    ProductId           BIGINT          NOT NULL REFERENCES Product(ProductId),
+    ProductId           BIGINT          NOT NULL REFERENCES [FiyiPOS.Catalogo.Product](ProductId),
     Quantity            NUMERIC(18,2)   NOT NULL,
     UnitCost            NUMERIC(18,2)   NOT NULL,   -- Costo unitario pactado con el proveedor
     Subtotal            NUMERIC(18,2)   NOT NULL    -- Quantity * UnitCost
@@ -383,9 +401,9 @@ CREATE TABLE PurchaseDetail (
 --     Las ventas y compras también pueden generar movimientos aquí
 --     como bitácora.
 -- ────────────────────────────────────────────────────────────────────
-CREATE TABLE InventoryMovement (
+CREATE TABLE dbo.InventoryMovement (
     InventoryMovementId BIGINT          IDENTITY(1,1) PRIMARY KEY,
-    ProductId           BIGINT          NOT NULL REFERENCES Product(ProductId),
+    ProductId           BIGINT          NOT NULL REFERENCES [FiyiPOS.Catalogo.Product](ProductId),
     SystemUserId        BIGINT          NOT NULL REFERENCES SystemUser(SystemUserId),
     SupplierId          BIGINT          NULL REFERENCES Supplier(SupplierId),
                                                          -- Proveedor origen (solo en entradas)
@@ -412,7 +430,7 @@ CREATE TABLE InventoryMovement (
 --      el Corte de Caja — el resto se contabiliza como recaudación
 --      por ese método, igual que una venta.
 -- ────────────────────────────────────────────────────────────────────
-CREATE TABLE CashMovement (
+CREATE TABLE dbo.CashMovement (
     CashMovementId  BIGINT          IDENTITY(1,1) PRIMARY KEY,
     StoreId         BIGINT          NOT NULL REFERENCES Store(StoreId),
     SystemUserId    BIGINT          NOT NULL REFERENCES SystemUser(SystemUserId),
@@ -428,7 +446,7 @@ CREATE TABLE CashMovement (
 --     Registro del cierre de turno del cajero. Compara el dinero
 --     esperado según ventas vs el dinero contado físicamente.
 -- ────────────────────────────────────────────────────────────────────
-CREATE TABLE CashCut (
+CREATE TABLE dbo.CashCut (
     CashCutId           BIGINT          IDENTITY(1,1) PRIMARY KEY,
     StoreId             BIGINT          NOT NULL REFERENCES Store(StoreId),
     SystemUserId        BIGINT          NOT NULL REFERENCES SystemUser(SystemUserId),
@@ -450,7 +468,7 @@ CREATE TABLE CashCut (
 -- 22. CashCutDetail — Desglose del corte por método de pago
 --     Muestra cuánto se recaudó en efectivo, cuánto en tarjeta, etc.
 -- ────────────────────────────────────────────────────────────────────
-CREATE TABLE CashCutDetail (
+CREATE TABLE dbo.CashCutDetail (
     CashCutDetailId     BIGINT          IDENTITY(1,1) PRIMARY KEY,
     CashCutId           BIGINT          NOT NULL REFERENCES CashCut(CashCutId),
     PaymentMethodId     BIGINT          NOT NULL REFERENCES PaymentMethod(PaymentMethodId),
@@ -463,7 +481,7 @@ CREATE TABLE CashCutDetail (
 --     Documento fiscal emitido a partir de una venta.
 --     Puede representar CFDI (MX), factura electrónica, etc.
 -- ────────────────────────────────────────────────────────────────────
-CREATE TABLE Invoice (
+CREATE TABLE dbo.Invoice (
     InvoiceId           BIGINT          IDENTITY(1,1) PRIMARY KEY,
     SaleId              BIGINT          NOT NULL REFERENCES Sale(SaleId),
     ClientId            BIGINT          NOT NULL REFERENCES Client(ClientId),
@@ -485,7 +503,7 @@ CREATE TABLE Invoice (
 --     Cuando un cliente regresa un producto ya vendido.
 --     El stock se restaura y puede generarse un reembolso.
 -- ────────────────────────────────────────────────────────────────────
-CREATE TABLE ReturnSale (
+CREATE TABLE dbo.ReturnSale (
     ReturnSaleId        BIGINT          IDENTITY(1,1) PRIMARY KEY,
     SaleId              BIGINT          NOT NULL REFERENCES Sale(SaleId),
     StoreId             BIGINT          NOT NULL REFERENCES Store(StoreId),
@@ -500,10 +518,10 @@ CREATE TABLE ReturnSale (
 -- 25. ReturnSaleDetail — Renglones de la devolución
 --     Qué artículo(s) se devuelven y en qué cantidad.
 -- ────────────────────────────────────────────────────────────────────
-CREATE TABLE ReturnSaleDetail (
+CREATE TABLE dbo.ReturnSaleDetail (
     ReturnSaleDetailId  BIGINT          IDENTITY(1,1) PRIMARY KEY,
     ReturnSaleId        BIGINT          NOT NULL REFERENCES ReturnSale(ReturnSaleId),
-    ProductId           BIGINT          NOT NULL REFERENCES Product(ProductId),
+    ProductId           BIGINT          NOT NULL REFERENCES [FiyiPOS.Catalogo.Product](ProductId),
     ProductNameSnapshot VARCHAR(200)    NOT NULL,
     Quantity            NUMERIC(18,2)   NOT NULL,
     UnitPrice           NUMERIC(18,2)   NOT NULL,
@@ -516,7 +534,7 @@ CREATE TABLE ReturnSaleDetail (
 --     de redesplegar: nombre del ticket, impuesto por defecto,
 --     formato de folio, etc.
 -- ────────────────────────────────────────────────────────────────────
-CREATE TABLE Config (
+CREATE TABLE dbo.Config (
     ConfigId        INT             IDENTITY(1,1) PRIMARY KEY,
     StoreId         BIGINT          NULL REFERENCES Store(StoreId),
                                     -- NULL = configuración global; con valor = solo esa tienda
@@ -701,7 +719,7 @@ WHERE NOT EXISTS (
 --   Una fila por tienda. Visible solo para supervisor y administrador.
 --   4 bloques de texto libre independientes.
 -- ────────────────────────────────────────────────────────────────────
-CREATE TABLE Notepad (
+CREATE TABLE dbo.Notepad (
     NotepadId  BIGINT        IDENTITY(1,1) PRIMARY KEY,
     StoreId    BIGINT        NOT NULL REFERENCES Store(StoreId),
     Note1      VARCHAR(MAX)  NULL,
@@ -717,7 +735,7 @@ CREATE TABLE Notepad (
 --   CheckOut NULL indica que el operador sigue en línea.
 --   Visible solo para administrador.
 -- ────────────────────────────────────────────────────────────────────
-CREATE TABLE Attendance (
+CREATE TABLE dbo.Attendance (
     AttendanceId  BIGINT    IDENTITY(1,1) PRIMARY KEY,
     SystemUserId  BIGINT    NOT NULL REFERENCES SystemUser(SystemUserId),
     StoreId       BIGINT    NOT NULL REFERENCES Store(StoreId),
@@ -732,7 +750,7 @@ CREATE TABLE Attendance (
 --   supervisor y admin. Cada confirmación descuenta stock y genera un
 --   InventoryMovement de tipo 'OUT' con Reference 'CI-<InternalConsumptionId>'.
 -- ────────────────────────────────────────────────────────────────────
-CREATE TABLE InternalConsumption (
+CREATE TABLE dbo.InternalConsumption (
     InternalConsumptionId BIGINT          IDENTITY(1,1) PRIMARY KEY,
     StoreId                BIGINT          NOT NULL REFERENCES Store(StoreId),
     SystemUserId           BIGINT          NOT NULL REFERENCES SystemUser(SystemUserId),
@@ -747,10 +765,10 @@ CREATE TABLE InternalConsumption (
 --   Qué producto(s) se consumieron, en qué cantidad y a qué costo
 --   unitario (snapshot de Product.CostPrice al momento del consumo).
 -- ────────────────────────────────────────────────────────────────────
-CREATE TABLE InternalConsumptionDetail (
+CREATE TABLE dbo.InternalConsumptionDetail (
     InternalConsumptionDetailId BIGINT          IDENTITY(1,1) PRIMARY KEY,
     InternalConsumptionId       BIGINT          NOT NULL REFERENCES InternalConsumption(InternalConsumptionId),
-    ProductId                   BIGINT          NOT NULL REFERENCES Product(ProductId),
+    ProductId                   BIGINT          NOT NULL REFERENCES [FiyiPOS.Catalogo.Product](ProductId),
     ProductNameSnapshot         VARCHAR(200)    NOT NULL,
     Quantity                    NUMERIC(18,2)   NOT NULL,
     UnitCost                    NUMERIC(18,2)   NOT NULL,
@@ -770,44 +788,47 @@ CREATE TABLE InternalConsumptionDetail (
 -- ====================================================================
 
 -- ── Common ──────────────────────────────────────────────────────────
-IF OBJECT_ID('dbo.Store','U')            IS NOT NULL AND OBJECT_ID('dbo.[FiyiPOS.Common.Store]','U')            IS NULL EXEC sp_rename 'dbo.Store',            'FiyiPOS.Common.Store';
-IF OBJECT_ID('dbo.SystemUser','U')       IS NOT NULL AND OBJECT_ID('dbo.[FiyiPOS.Common.SystemUser]','U')       IS NULL EXEC sp_rename 'dbo.SystemUser',       'FiyiPOS.Common.SystemUser';
-IF OBJECT_ID('dbo.SystemUserStore','U')  IS NOT NULL AND OBJECT_ID('dbo.[FiyiPOS.Common.SystemUserStore]','U')  IS NULL EXEC sp_rename 'dbo.SystemUserStore',  'FiyiPOS.Common.SystemUserStore';
-IF OBJECT_ID('dbo.Client','U')           IS NOT NULL AND OBJECT_ID('dbo.[FiyiPOS.Common.Client]','U')           IS NULL EXEC sp_rename 'dbo.Client',           'FiyiPOS.Common.Client';
-IF OBJECT_ID('dbo.PaymentMethod','U')    IS NOT NULL AND OBJECT_ID('dbo.[FiyiPOS.Common.PaymentMethod]','U')    IS NULL EXEC sp_rename 'dbo.PaymentMethod',    'FiyiPOS.Common.PaymentMethod';
-IF OBJECT_ID('dbo.SaleStatus','U')       IS NOT NULL AND OBJECT_ID('dbo.[FiyiPOS.Common.SaleStatus]','U')       IS NULL EXEC sp_rename 'dbo.SaleStatus',       'FiyiPOS.Common.SaleStatus';
-IF OBJECT_ID('dbo.Sale','U')             IS NOT NULL AND OBJECT_ID('dbo.[FiyiPOS.Common.Sale]','U')             IS NULL EXEC sp_rename 'dbo.Sale',             'FiyiPOS.Common.Sale';
-IF OBJECT_ID('dbo.SaleDetail','U')       IS NOT NULL AND OBJECT_ID('dbo.[FiyiPOS.Common.SaleDetail]','U')       IS NULL EXEC sp_rename 'dbo.SaleDetail',       'FiyiPOS.Common.SaleDetail';
-IF OBJECT_ID('dbo.SalePayment','U')      IS NOT NULL AND OBJECT_ID('dbo.[FiyiPOS.Common.SalePayment]','U')      IS NULL EXEC sp_rename 'dbo.SalePayment',      'FiyiPOS.Common.SalePayment';
-IF OBJECT_ID('dbo.CashCut','U')          IS NOT NULL AND OBJECT_ID('dbo.[FiyiPOS.Common.CashCut]','U')          IS NULL EXEC sp_rename 'dbo.CashCut',          'FiyiPOS.Common.CashCut';
-IF OBJECT_ID('dbo.CashCutDetail','U')    IS NOT NULL AND OBJECT_ID('dbo.[FiyiPOS.Common.CashCutDetail]','U')    IS NULL EXEC sp_rename 'dbo.CashCutDetail',    'FiyiPOS.Common.CashCutDetail';
-IF OBJECT_ID('dbo.CashMovement','U')     IS NOT NULL AND OBJECT_ID('dbo.[FiyiPOS.Common.CashMovement]','U')     IS NULL EXEC sp_rename 'dbo.CashMovement',     'FiyiPOS.Common.CashMovement';
-IF OBJECT_ID('dbo.Config','U')           IS NOT NULL AND OBJECT_ID('dbo.[FiyiPOS.Common.Config]','U')           IS NULL EXEC sp_rename 'dbo.Config',           'FiyiPOS.Common.Config';
-IF OBJECT_ID('dbo.CompanySettings','U')  IS NOT NULL AND OBJECT_ID('dbo.[FiyiPOS.Common.CompanySettings]','U')  IS NULL EXEC sp_rename 'dbo.CompanySettings',  'FiyiPOS.Common.CompanySettings';
-IF OBJECT_ID('dbo.Notepad','U')          IS NOT NULL AND OBJECT_ID('dbo.[FiyiPOS.Common.Notepad]','U')          IS NULL EXEC sp_rename 'dbo.Notepad',          'FiyiPOS.Common.Notepad';
-IF OBJECT_ID('dbo.Attendance','U')       IS NOT NULL AND OBJECT_ID('dbo.[FiyiPOS.Common.Attendance]','U')       IS NULL EXEC sp_rename 'dbo.Attendance',       'FiyiPOS.Common.Attendance';
-IF OBJECT_ID('dbo.Invoice','U')          IS NOT NULL AND OBJECT_ID('dbo.[FiyiPOS.Common.Invoice]','U')          IS NULL EXEC sp_rename 'dbo.Invoice',          'FiyiPOS.Common.Invoice';
-IF OBJECT_ID('dbo.AfipAccessTicket','U') IS NOT NULL AND OBJECT_ID('dbo.[FiyiPOS.Common.AfipAccessTicket]','U') IS NULL EXEC sp_rename 'dbo.AfipAccessTicket', 'FiyiPOS.Common.AfipAccessTicket';
-IF OBJECT_ID('dbo.AfipLog','U')          IS NOT NULL AND OBJECT_ID('dbo.[FiyiPOS.Common.AfipLog]','U')          IS NULL EXEC sp_rename 'dbo.AfipLog',          'FiyiPOS.Common.AfipLog';
+IF OBJECT_ID('dbo.Store','U')            IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sys.tables WHERE schema_id = SCHEMA_ID('dbo') AND name = 'FiyiPOS.Common.Store')            EXEC sp_rename 'dbo.Store',            'FiyiPOS.Common.Store';
+IF OBJECT_ID('dbo.SystemUser','U')       IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sys.tables WHERE schema_id = SCHEMA_ID('dbo') AND name = 'FiyiPOS.Common.SystemUser')       EXEC sp_rename 'dbo.SystemUser',       'FiyiPOS.Common.SystemUser';
+IF OBJECT_ID('dbo.SystemUserStore','U')  IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sys.tables WHERE schema_id = SCHEMA_ID('dbo') AND name = 'FiyiPOS.Common.SystemUserStore')  EXEC sp_rename 'dbo.SystemUserStore',  'FiyiPOS.Common.SystemUserStore';
+IF OBJECT_ID('dbo.Client','U')           IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sys.tables WHERE schema_id = SCHEMA_ID('dbo') AND name = 'FiyiPOS.Common.Client')           EXEC sp_rename 'dbo.Client',           'FiyiPOS.Common.Client';
+IF OBJECT_ID('dbo.PaymentMethod','U')    IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sys.tables WHERE schema_id = SCHEMA_ID('dbo') AND name = 'FiyiPOS.Common.PaymentMethod')    EXEC sp_rename 'dbo.PaymentMethod',    'FiyiPOS.Common.PaymentMethod';
+IF OBJECT_ID('dbo.SaleStatus','U')       IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sys.tables WHERE schema_id = SCHEMA_ID('dbo') AND name = 'FiyiPOS.Common.SaleStatus')       EXEC sp_rename 'dbo.SaleStatus',       'FiyiPOS.Common.SaleStatus';
+IF OBJECT_ID('dbo.Sale','U')             IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sys.tables WHERE schema_id = SCHEMA_ID('dbo') AND name = 'FiyiPOS.Common.Sale')             EXEC sp_rename 'dbo.Sale',             'FiyiPOS.Common.Sale';
+IF OBJECT_ID('dbo.SaleDetail','U')       IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sys.tables WHERE schema_id = SCHEMA_ID('dbo') AND name = 'FiyiPOS.Common.SaleDetail')       EXEC sp_rename 'dbo.SaleDetail',       'FiyiPOS.Common.SaleDetail';
+IF OBJECT_ID('dbo.SalePayment','U')      IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sys.tables WHERE schema_id = SCHEMA_ID('dbo') AND name = 'FiyiPOS.Common.SalePayment')      EXEC sp_rename 'dbo.SalePayment',      'FiyiPOS.Common.SalePayment';
+IF OBJECT_ID('dbo.CashCut','U')          IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sys.tables WHERE schema_id = SCHEMA_ID('dbo') AND name = 'FiyiPOS.Common.CashCut')          EXEC sp_rename 'dbo.CashCut',          'FiyiPOS.Common.CashCut';
+IF OBJECT_ID('dbo.CashCutDetail','U')    IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sys.tables WHERE schema_id = SCHEMA_ID('dbo') AND name = 'FiyiPOS.Common.CashCutDetail')    EXEC sp_rename 'dbo.CashCutDetail',    'FiyiPOS.Common.CashCutDetail';
+IF OBJECT_ID('dbo.CashMovement','U')     IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sys.tables WHERE schema_id = SCHEMA_ID('dbo') AND name = 'FiyiPOS.Common.CashMovement')     EXEC sp_rename 'dbo.CashMovement',     'FiyiPOS.Common.CashMovement';
+IF OBJECT_ID('dbo.Config','U')           IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sys.tables WHERE schema_id = SCHEMA_ID('dbo') AND name = 'FiyiPOS.Common.Config')           EXEC sp_rename 'dbo.Config',           'FiyiPOS.Common.Config';
+IF OBJECT_ID('dbo.CompanySettings','U')  IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sys.tables WHERE schema_id = SCHEMA_ID('dbo') AND name = 'FiyiPOS.Common.CompanySettings')  EXEC sp_rename 'dbo.CompanySettings',  'FiyiPOS.Common.CompanySettings';
+IF OBJECT_ID('dbo.Notepad','U')          IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sys.tables WHERE schema_id = SCHEMA_ID('dbo') AND name = 'FiyiPOS.Common.Notepad')          EXEC sp_rename 'dbo.Notepad',          'FiyiPOS.Common.Notepad';
+IF OBJECT_ID('dbo.Attendance','U')       IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sys.tables WHERE schema_id = SCHEMA_ID('dbo') AND name = 'FiyiPOS.Common.Attendance')       EXEC sp_rename 'dbo.Attendance',       'FiyiPOS.Common.Attendance';
+IF OBJECT_ID('dbo.Invoice','U')          IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sys.tables WHERE schema_id = SCHEMA_ID('dbo') AND name = 'FiyiPOS.Common.Invoice')          EXEC sp_rename 'dbo.Invoice',          'FiyiPOS.Common.Invoice';
+IF OBJECT_ID('dbo.AfipAccessTicket','U') IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sys.tables WHERE schema_id = SCHEMA_ID('dbo') AND name = 'FiyiPOS.Common.AfipAccessTicket') EXEC sp_rename 'dbo.AfipAccessTicket', 'FiyiPOS.Common.AfipAccessTicket';
+IF OBJECT_ID('dbo.AfipLog','U')          IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sys.tables WHERE schema_id = SCHEMA_ID('dbo') AND name = 'FiyiPOS.Common.AfipLog')          EXEC sp_rename 'dbo.AfipLog',          'FiyiPOS.Common.AfipLog';
 
 -- ── Catalogo ────────────────────────────────────────────────────────
-IF OBJECT_ID('dbo.Category','U')                  IS NOT NULL AND OBJECT_ID('dbo.[FiyiPOS.Catalogo.Category]','U')                  IS NULL EXEC sp_rename 'dbo.Category',                  'FiyiPOS.Catalogo.Category';
-IF OBJECT_ID('dbo.Unit','U')                      IS NOT NULL AND OBJECT_ID('dbo.[FiyiPOS.Catalogo.Unit]','U')                      IS NULL EXEC sp_rename 'dbo.Unit',                      'FiyiPOS.Catalogo.Unit';
-IF OBJECT_ID('dbo.Product','U')                   IS NOT NULL AND OBJECT_ID('dbo.[FiyiPOS.Catalogo.Product]','U')                   IS NULL EXEC sp_rename 'dbo.Product',                   'FiyiPOS.Catalogo.Product';
-IF OBJECT_ID('dbo.Promotion','U')                 IS NOT NULL AND OBJECT_ID('dbo.[FiyiPOS.Catalogo.Promotion]','U')                 IS NULL EXEC sp_rename 'dbo.Promotion',                 'FiyiPOS.Catalogo.Promotion';
-IF OBJECT_ID('dbo.PromotionDetail','U')           IS NOT NULL AND OBJECT_ID('dbo.[FiyiPOS.Catalogo.PromotionDetail]','U')           IS NULL EXEC sp_rename 'dbo.PromotionDetail',           'FiyiPOS.Catalogo.PromotionDetail';
-IF OBJECT_ID('dbo.Supplier','U')                  IS NOT NULL AND OBJECT_ID('dbo.[FiyiPOS.Catalogo.Supplier]','U')                  IS NULL EXEC sp_rename 'dbo.Supplier',                  'FiyiPOS.Catalogo.Supplier';
-IF OBJECT_ID('dbo.Purchase','U')                  IS NOT NULL AND OBJECT_ID('dbo.[FiyiPOS.Catalogo.Purchase]','U')                  IS NULL EXEC sp_rename 'dbo.Purchase',                  'FiyiPOS.Catalogo.Purchase';
-IF OBJECT_ID('dbo.PurchaseDetail','U')            IS NOT NULL AND OBJECT_ID('dbo.[FiyiPOS.Catalogo.PurchaseDetail]','U')            IS NULL EXEC sp_rename 'dbo.PurchaseDetail',            'FiyiPOS.Catalogo.PurchaseDetail';
-IF OBJECT_ID('dbo.InventoryMovement','U')         IS NOT NULL AND OBJECT_ID('dbo.[FiyiPOS.Catalogo.InventoryMovement]','U')         IS NULL EXEC sp_rename 'dbo.InventoryMovement',         'FiyiPOS.Catalogo.InventoryMovement';
-IF OBJECT_ID('dbo.InternalConsumption','U')       IS NOT NULL AND OBJECT_ID('dbo.[FiyiPOS.Catalogo.InternalConsumption]','U')       IS NULL EXEC sp_rename 'dbo.InternalConsumption',       'FiyiPOS.Catalogo.InternalConsumption';
-IF OBJECT_ID('dbo.InternalConsumptionDetail','U') IS NOT NULL AND OBJECT_ID('dbo.[FiyiPOS.Catalogo.InternalConsumptionDetail]','U') IS NULL EXEC sp_rename 'dbo.InternalConsumptionDetail', 'FiyiPOS.Catalogo.InternalConsumptionDetail';
+IF OBJECT_ID('dbo.Category','U')                  IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sys.tables WHERE schema_id = SCHEMA_ID('dbo') AND name = 'FiyiPOS.Catalogo.Category')                  EXEC sp_rename 'dbo.Category',                  'FiyiPOS.Catalogo.Category';
+IF OBJECT_ID('dbo.Unit','U')                      IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sys.tables WHERE schema_id = SCHEMA_ID('dbo') AND name = 'FiyiPOS.Catalogo.Unit')                      EXEC sp_rename 'dbo.Unit',                      'FiyiPOS.Catalogo.Unit';
+IF OBJECT_ID('dbo.Product','U')                   IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sys.tables WHERE schema_id = SCHEMA_ID('dbo') AND name = 'FiyiPOS.Catalogo.Product')                   EXEC sp_rename 'dbo.Product',                   'FiyiPOS.Catalogo.Product';
+IF OBJECT_ID('dbo.PriceList','U')                 IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sys.tables WHERE schema_id = SCHEMA_ID('dbo') AND name = 'FiyiPOS.Catalogo.PriceList')                 EXEC sp_rename 'dbo.PriceList',                 'FiyiPOS.Catalogo.PriceList';
+IF OBJECT_ID('dbo.ProductBarcode','U')            IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sys.tables WHERE schema_id = SCHEMA_ID('dbo') AND name = 'FiyiPOS.Catalogo.ProductBarcode')            EXEC sp_rename 'dbo.ProductBarcode',            'FiyiPOS.Catalogo.ProductBarcode';
+IF OBJECT_ID('dbo.ProductPriceList','U')         IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sys.tables WHERE schema_id = SCHEMA_ID('dbo') AND name = 'FiyiPOS.Catalogo.ProductPriceList')         EXEC sp_rename 'dbo.ProductPriceList',         'FiyiPOS.Catalogo.ProductPriceList';
+IF OBJECT_ID('dbo.Promotion','U')                 IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sys.tables WHERE schema_id = SCHEMA_ID('dbo') AND name = 'FiyiPOS.Catalogo.Promotion')                 EXEC sp_rename 'dbo.Promotion',                 'FiyiPOS.Catalogo.Promotion';
+IF OBJECT_ID('dbo.PromotionDetail','U')           IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sys.tables WHERE schema_id = SCHEMA_ID('dbo') AND name = 'FiyiPOS.Catalogo.PromotionDetail')           EXEC sp_rename 'dbo.PromotionDetail',           'FiyiPOS.Catalogo.PromotionDetail';
+IF OBJECT_ID('dbo.Supplier','U')                  IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sys.tables WHERE schema_id = SCHEMA_ID('dbo') AND name = 'FiyiPOS.Catalogo.Supplier')                  EXEC sp_rename 'dbo.Supplier',                  'FiyiPOS.Catalogo.Supplier';
+IF OBJECT_ID('dbo.Purchase','U')                  IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sys.tables WHERE schema_id = SCHEMA_ID('dbo') AND name = 'FiyiPOS.Catalogo.Purchase')                  EXEC sp_rename 'dbo.Purchase',                  'FiyiPOS.Catalogo.Purchase';
+IF OBJECT_ID('dbo.PurchaseDetail','U')            IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sys.tables WHERE schema_id = SCHEMA_ID('dbo') AND name = 'FiyiPOS.Catalogo.PurchaseDetail')            EXEC sp_rename 'dbo.PurchaseDetail',            'FiyiPOS.Catalogo.PurchaseDetail';
+IF OBJECT_ID('dbo.InventoryMovement','U')         IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sys.tables WHERE schema_id = SCHEMA_ID('dbo') AND name = 'FiyiPOS.Catalogo.InventoryMovement')         EXEC sp_rename 'dbo.InventoryMovement',         'FiyiPOS.Catalogo.InventoryMovement';
+IF OBJECT_ID('dbo.InternalConsumption','U')       IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sys.tables WHERE schema_id = SCHEMA_ID('dbo') AND name = 'FiyiPOS.Catalogo.InternalConsumption')       EXEC sp_rename 'dbo.InternalConsumption',       'FiyiPOS.Catalogo.InternalConsumption';
+IF OBJECT_ID('dbo.InternalConsumptionDetail','U') IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sys.tables WHERE schema_id = SCHEMA_ID('dbo') AND name = 'FiyiPOS.Catalogo.InternalConsumptionDetail') EXEC sp_rename 'dbo.InternalConsumptionDetail', 'FiyiPOS.Catalogo.InternalConsumptionDetail';
 
 -- ── PuntoDeVenta ────────────────────────────────────────────────────
-IF OBJECT_ID('dbo.Credit','U')           IS NOT NULL AND OBJECT_ID('dbo.[FiyiPOS.PuntoDeVenta.Credit]','U')           IS NULL EXEC sp_rename 'dbo.Credit',           'FiyiPOS.PuntoDeVenta.Credit';
-IF OBJECT_ID('dbo.CreditPayment','U')    IS NOT NULL AND OBJECT_ID('dbo.[FiyiPOS.PuntoDeVenta.CreditPayment]','U')    IS NULL EXEC sp_rename 'dbo.CreditPayment',    'FiyiPOS.PuntoDeVenta.CreditPayment';
-IF OBJECT_ID('dbo.ReturnSale','U')       IS NOT NULL AND OBJECT_ID('dbo.[FiyiPOS.PuntoDeVenta.ReturnSale]','U')       IS NULL EXEC sp_rename 'dbo.ReturnSale',       'FiyiPOS.PuntoDeVenta.ReturnSale';
-IF OBJECT_ID('dbo.ReturnSaleDetail','U') IS NOT NULL AND OBJECT_ID('dbo.[FiyiPOS.PuntoDeVenta.ReturnSaleDetail]','U') IS NULL EXEC sp_rename 'dbo.ReturnSaleDetail', 'FiyiPOS.PuntoDeVenta.ReturnSaleDetail';
+IF OBJECT_ID('dbo.Credit','U')           IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sys.tables WHERE schema_id = SCHEMA_ID('dbo') AND name = 'FiyiPOS.PuntoDeVenta.Credit')           EXEC sp_rename 'dbo.Credit',           'FiyiPOS.PuntoDeVenta.Credit';
+IF OBJECT_ID('dbo.CreditPayment','U')    IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sys.tables WHERE schema_id = SCHEMA_ID('dbo') AND name = 'FiyiPOS.PuntoDeVenta.CreditPayment')    EXEC sp_rename 'dbo.CreditPayment',    'FiyiPOS.PuntoDeVenta.CreditPayment';
+IF OBJECT_ID('dbo.ReturnSale','U')       IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sys.tables WHERE schema_id = SCHEMA_ID('dbo') AND name = 'FiyiPOS.PuntoDeVenta.ReturnSale')       EXEC sp_rename 'dbo.ReturnSale',       'FiyiPOS.PuntoDeVenta.ReturnSale';
+IF OBJECT_ID('dbo.ReturnSaleDetail','U') IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sys.tables WHERE schema_id = SCHEMA_ID('dbo') AND name = 'FiyiPOS.PuntoDeVenta.ReturnSaleDetail') EXEC sp_rename 'dbo.ReturnSaleDetail', 'FiyiPOS.PuntoDeVenta.ReturnSaleDetail';
 
 -- ====================================================================
 -- MIGRACIÓN (2026-07-07): Product.IsAvailableToSellOnline
@@ -945,7 +966,23 @@ ALTER TABLE dbo.[FiyiPOS.Catalogo.Product]
 ALTER COLUMN NightSalePrice NUMERIC(18,2) NOT NULL;
 GO
 
-IF NOT EXISTS (SELECT 1 FROM sys.default_constraints WHERE name = 'DF_Product_NightSalePrice')
+IF NOT EXISTS (
+    SELECT 1
+    FROM sys.default_constraints dc
+    INNER JOIN sys.columns c
+        ON c.default_object_id = dc.object_id
+    WHERE c.object_id = OBJECT_ID(N'dbo.[FiyiPOS.Catalogo.Product]')
+      AND c.name = 'NightSalePrice'
+)
     ALTER TABLE dbo.[FiyiPOS.Catalogo.Product]
     ADD CONSTRAINT DF_Product_NightSalePrice DEFAULT 0 FOR NightSalePrice;
+GO
+
+-- ====================================================================
+-- MIGRACIÓN: Store.ClaudeApiKey
+--   Se agrega de forma idempotente para instalaciones anteriores.
+-- ====================================================================
+IF COL_LENGTH('dbo.[FiyiPOS.Common.Store]', 'ClaudeApiKey') IS NULL
+    ALTER TABLE dbo.[FiyiPOS.Common.Store]
+    ADD ClaudeApiKey VARCHAR(500) NULL;
 GO
