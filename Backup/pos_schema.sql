@@ -54,6 +54,7 @@ CREATE TABLE dbo.Store (
 -- ────────────────────────────────────────────────────────────────────
 CREATE TABLE dbo.Category (
     CategoryId  BIGINT        IDENTITY(1,1) PRIMARY KEY,
+    StoreId     BIGINT        NOT NULL REFERENCES Store(StoreId),
     Name        VARCHAR(100)  NOT NULL,   -- Nombre de la categoría ("Papelería", "Snacks")
     Description VARCHAR(300)  NULL,       -- Descripción opcional para el operador
     Active      TINYINT       NOT NULL DEFAULT 1
@@ -301,7 +302,7 @@ CREATE TABLE dbo.Sale (
 --     Precio, Cant., Importe, Existencia).
 --     Guarda snapshot del precio y nombre al momento de la venta.
 -- ────────────────────────────────────────────────────────────────────
-CREATE TABLE dbo.SaleDetail (
+CREATE TABLE dbo.[FiyiPOS.Common.SaleDetail] (
     SaleDetailId        BIGINT          IDENTITY(1,1) PRIMARY KEY,
     SaleId              BIGINT          NOT NULL REFERENCES Sale(SaleId),
     ProductId           BIGINT          NOT NULL REFERENCES [FiyiPOS.Catalogo.Product](ProductId),
@@ -311,7 +312,8 @@ CREATE TABLE dbo.SaleDetail (
     UnitPrice           NUMERIC(18,2)   NOT NULL,       -- Precio unitario aplicado
     Discount            NUMERIC(18,2)   NOT NULL DEFAULT 0,
     TaxRate             NUMERIC(18,2)   NOT NULL DEFAULT 0,  -- % de impuesto del producto
-    Subtotal            NUMERIC(18,2)   NOT NULL        -- Quantity * UnitPrice - Discount
+    Subtotal            NUMERIC(18,2)   NOT NULL,       -- Quantity * UnitPrice - Discount
+    CostPriceSnapshot   NUMERIC(18,2)   NULL            -- Costo del producto al momento de la venta
 );
 
 -- ────────────────────────────────────────────────────────────────────
@@ -334,6 +336,7 @@ CREATE TABLE dbo.SalePayment (
 -- ────────────────────────────────────────────────────────────────────
 CREATE TABLE dbo.Credit (
     CreditId            BIGINT          IDENTITY(1,1) PRIMARY KEY,
+    StoreId             BIGINT          NOT NULL REFERENCES Store(StoreId),
     ClientId            BIGINT          NOT NULL REFERENCES Client(ClientId),
     SaleId              BIGINT          NULL REFERENCES Sale(SaleId),   -- NULL = crédito manual
     SystemUserId        BIGINT          NOT NULL REFERENCES SystemUser(SystemUserId),
@@ -403,6 +406,7 @@ CREATE TABLE dbo.PurchaseDetail (
 -- ────────────────────────────────────────────────────────────────────
 CREATE TABLE dbo.InventoryMovement (
     InventoryMovementId BIGINT          IDENTITY(1,1) PRIMARY KEY,
+    StoreId             BIGINT          NOT NULL REFERENCES Store(StoreId),
     ProductId           BIGINT          NOT NULL REFERENCES [FiyiPOS.Catalogo.Product](ProductId),
     SystemUserId        BIGINT          NOT NULL REFERENCES SystemUser(SystemUserId),
     SupplierId          BIGINT          NULL REFERENCES Supplier(SupplierId),
@@ -689,30 +693,38 @@ WHERE NOT EXISTS (
 );
 
 -- Promociones (2026-05-23): combos de productos a precio especial
--- CREATE TABLE Promotion (
---     PromotionId  BIGINT IDENTITY(1,1) PRIMARY KEY,
---     StoreId      BIGINT NOT NULL REFERENCES Store(StoreId),
---     Name         VARCHAR(150) NOT NULL,
---     Description  VARCHAR(500) NULL,
---     Price        NUMERIC(18,2) NOT NULL,
---     Active       BIT NOT NULL DEFAULT 1,
---     CreatedAt    DATETIME NOT NULL DEFAULT GETDATE()
--- );
--- CREATE TABLE PromotionDetail (
---     PromotionDetailId   BIGINT IDENTITY(1,1) PRIMARY KEY,
---     PromotionId         BIGINT NOT NULL REFERENCES Promotion(PromotionId),
---     ProductId           BIGINT NOT NULL REFERENCES Product(ProductId),
---     ProductNameSnapshot VARCHAR(150) NOT NULL,
---     Quantity            NUMERIC(18,2) NOT NULL
--- );
--- ALTER TABLE SaleDetail ADD PromotionId BIGINT NULL;
--- ALTER TABLE SaleDetail ALTER COLUMN ProductId BIGINT NULL;  -- combos use NULL for ProductId
---
--- Ejemplo de datos de prueba (reemplazar StoreId y ProductId según tu BD):
--- INSERT INTO Promotion (StoreId, Name, Description, Price, Active, CreatedAt)
---     VALUES (1, 'Combo Desayuno', '2 productos al precio especial', 25.00, 1, GETDATE());
--- INSERT INTO PromotionDetail (PromotionId, ProductId, ProductNameSnapshot, Quantity)
---     VALUES (1, 1, 'Producto A', 1), (1, 2, 'Producto B', 2);
+CREATE TABLE dbo.[FiyiPOS.Catalogo.Promotion] (
+    PromotionId  BIGINT IDENTITY(1,1) PRIMARY KEY,
+    StoreId      BIGINT NOT NULL REFERENCES dbo.Store(StoreId),
+    Name         VARCHAR(150) NOT NULL,
+    Description  VARCHAR(500) NULL,
+    Price        NUMERIC(18,2) NOT NULL,
+    Active       BIT NOT NULL DEFAULT 1,
+    CreatedAt    DATETIME NOT NULL DEFAULT GETDATE()
+);
+
+CREATE TABLE dbo.[FiyiPOS.Catalogo.PromotionDetail] (
+    PromotionDetailId   BIGINT IDENTITY(1,1) PRIMARY KEY,
+    PromotionId         BIGINT NOT NULL REFERENCES dbo.[FiyiPOS.Catalogo.Promotion](PromotionId),
+    ProductId           BIGINT NOT NULL REFERENCES dbo.[FiyiPOS.Catalogo.Product](ProductId),
+    ProductNameSnapshot VARCHAR(150) NOT NULL,
+    Quantity            NUMERIC(18,2) NOT NULL
+);
+
+IF COL_LENGTH('dbo.[FiyiPOS.Common.SaleDetail]', 'PromotionId') IS NULL
+    ALTER TABLE dbo.[FiyiPOS.Common.SaleDetail] ADD PromotionId BIGINT NULL;
+GO
+
+IF NOT EXISTS (
+    SELECT 1
+    FROM sys.foreign_keys
+    WHERE parent_object_id = OBJECT_ID(N'dbo.[FiyiPOS.Common.SaleDetail]')
+      AND name = 'FK_SaleDetail_Promotion'
+)
+    ALTER TABLE dbo.[FiyiPOS.Common.SaleDetail]
+    ADD CONSTRAINT FK_SaleDetail_Promotion
+        FOREIGN KEY (PromotionId) REFERENCES dbo.[FiyiPOS.Catalogo.Promotion](PromotionId);
+GO
 
 -- ────────────────────────────────────────────────────────────────────
 -- Notepad — Bloc de notas por sucursal (2026-06-28)
@@ -829,6 +841,125 @@ IF OBJECT_ID('dbo.Credit','U')           IS NOT NULL AND NOT EXISTS (SELECT 1 FR
 IF OBJECT_ID('dbo.CreditPayment','U')    IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sys.tables WHERE schema_id = SCHEMA_ID('dbo') AND name = 'FiyiPOS.PuntoDeVenta.CreditPayment')    EXEC sp_rename 'dbo.CreditPayment',    'FiyiPOS.PuntoDeVenta.CreditPayment';
 IF OBJECT_ID('dbo.ReturnSale','U')       IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sys.tables WHERE schema_id = SCHEMA_ID('dbo') AND name = 'FiyiPOS.PuntoDeVenta.ReturnSale')       EXEC sp_rename 'dbo.ReturnSale',       'FiyiPOS.PuntoDeVenta.ReturnSale';
 IF OBJECT_ID('dbo.ReturnSaleDetail','U') IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sys.tables WHERE schema_id = SCHEMA_ID('dbo') AND name = 'FiyiPOS.PuntoDeVenta.ReturnSaleDetail') EXEC sp_rename 'dbo.ReturnSaleDetail', 'FiyiPOS.PuntoDeVenta.ReturnSaleDetail';
+
+-- ====================================================================
+-- MIGRACIÓN: SaleDetail.CostPriceSnapshot
+--   Guarda el costo del producto en el momento de la venta para
+--   calcular correctamente el costo histórico de mercancía.
+-- ====================================================================
+IF COL_LENGTH('dbo.[FiyiPOS.Common.SaleDetail]', 'CostPriceSnapshot') IS NULL
+    ALTER TABLE dbo.[FiyiPOS.Common.SaleDetail]
+    ADD CostPriceSnapshot NUMERIC(18,2) NULL;
+GO
+
+-- ====================================================================
+-- MIGRACIÓN: Category.StoreId
+--   Las categorías pertenecen a una sucursal y no son globales.
+--   En instalaciones nuevas la columna ya se crea como NOT NULL.
+--   En bases existentes se agrega como NULL para no inventar la
+--   sucursal de categorías que ya existan; deben asignarse manualmente
+--   antes de volver la columna obligatoria.
+-- ====================================================================
+IF COL_LENGTH('dbo.[FiyiPOS.Catalogo.Category]', 'StoreId') IS NULL
+    ALTER TABLE dbo.[FiyiPOS.Catalogo.Category]
+    ADD StoreId BIGINT NULL;
+GO
+
+IF NOT EXISTS (
+    SELECT 1
+    FROM sys.foreign_keys
+    WHERE parent_object_id = OBJECT_ID(N'dbo.[FiyiPOS.Catalogo.Category]')
+      AND name = 'FK_Category_Store'
+)
+    ALTER TABLE dbo.[FiyiPOS.Catalogo.Category]
+    ADD CONSTRAINT FK_Category_Store
+        FOREIGN KEY (StoreId) REFERENCES dbo.[FiyiPOS.Common.Store](StoreId);
+GO
+
+IF NOT EXISTS (
+    SELECT 1
+    FROM dbo.[FiyiPOS.Catalogo.Category]
+    WHERE StoreId IS NULL
+)
+    ALTER TABLE dbo.[FiyiPOS.Catalogo.Category]
+    ALTER COLUMN StoreId BIGINT NOT NULL;
+GO
+
+-- ====================================================================
+-- MIGRACIÓN: InventoryMovement.StoreId
+--   Cada movimiento pertenece a la sucursal del producto.
+--   En bases existentes se completa desde Product.StoreId.
+-- ====================================================================
+IF COL_LENGTH('dbo.[FiyiPOS.Catalogo.InventoryMovement]', 'StoreId') IS NULL
+    ALTER TABLE dbo.[FiyiPOS.Catalogo.InventoryMovement]
+    ADD StoreId BIGINT NULL;
+GO
+
+UPDATE im
+SET im.StoreId = p.StoreId
+FROM dbo.[FiyiPOS.Catalogo.InventoryMovement] im
+INNER JOIN dbo.[FiyiPOS.Catalogo.Product] p
+    ON p.ProductId = im.ProductId
+WHERE im.StoreId IS NULL;
+GO
+
+IF NOT EXISTS (
+    SELECT 1
+    FROM sys.foreign_keys
+    WHERE parent_object_id = OBJECT_ID(N'dbo.[FiyiPOS.Catalogo.InventoryMovement]')
+      AND name = 'FK_InventoryMovement_Store'
+)
+    ALTER TABLE dbo.[FiyiPOS.Catalogo.InventoryMovement]
+    ADD CONSTRAINT FK_InventoryMovement_Store
+        FOREIGN KEY (StoreId) REFERENCES dbo.[FiyiPOS.Common.Store](StoreId);
+GO
+
+IF NOT EXISTS (
+    SELECT 1
+    FROM dbo.[FiyiPOS.Catalogo.InventoryMovement]
+    WHERE StoreId IS NULL
+)
+    ALTER TABLE dbo.[FiyiPOS.Catalogo.InventoryMovement]
+    ALTER COLUMN StoreId BIGINT NOT NULL;
+GO
+
+-- ====================================================================
+-- MIGRACIÓN: Credit.StoreId
+--   Cada crédito pertenece a la sucursal del cliente.
+--   En bases existentes se completa desde Client.StoreId.
+-- ====================================================================
+IF COL_LENGTH('dbo.[FiyiPOS.PuntoDeVenta.Credit]', 'StoreId') IS NULL
+    ALTER TABLE dbo.[FiyiPOS.PuntoDeVenta.Credit]
+    ADD StoreId BIGINT NULL;
+GO
+
+UPDATE cr
+SET cr.StoreId = c.StoreId
+FROM dbo.[FiyiPOS.PuntoDeVenta.Credit] cr
+INNER JOIN dbo.[FiyiPOS.Common.Client] c
+    ON c.ClientId = cr.ClientId
+WHERE cr.StoreId IS NULL;
+GO
+
+IF NOT EXISTS (
+    SELECT 1
+    FROM sys.foreign_keys
+    WHERE parent_object_id = OBJECT_ID(N'dbo.[FiyiPOS.PuntoDeVenta.Credit]')
+      AND name = 'FK_Credit_Store'
+)
+    ALTER TABLE dbo.[FiyiPOS.PuntoDeVenta.Credit]
+    ADD CONSTRAINT FK_Credit_Store
+        FOREIGN KEY (StoreId) REFERENCES dbo.[FiyiPOS.Common.Store](StoreId);
+GO
+
+IF NOT EXISTS (
+    SELECT 1
+    FROM dbo.[FiyiPOS.PuntoDeVenta.Credit]
+    WHERE StoreId IS NULL
+)
+    ALTER TABLE dbo.[FiyiPOS.PuntoDeVenta.Credit]
+    ALTER COLUMN StoreId BIGINT NOT NULL;
+GO
 
 -- ====================================================================
 -- MIGRACIÓN (2026-07-07): Product.IsAvailableToSellOnline

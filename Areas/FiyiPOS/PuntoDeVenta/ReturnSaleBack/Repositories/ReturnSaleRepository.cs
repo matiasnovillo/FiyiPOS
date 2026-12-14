@@ -37,6 +37,10 @@ namespace FiyiPOS.Areas.FiyiPOS.PuntoDeVenta.ReturnSaleBack.Repositories
                     var product = await db.Product.FirstOrDefaultAsync(p => p.ProductId == d.ProductId)
                         ?? throw new InvalidOperationException($"Producto {d.ProductNameSnapshot} no encontrado.");
 
+                    if (header.StoreId != product.StoreId)
+                        throw new InvalidOperationException(
+                            $"El producto {d.ProductNameSnapshot} no pertenece a la sucursal de la devolución.");
+
                     decimal newStock = product.Stock + d.Quantity;
 
                     await db.Product
@@ -45,6 +49,7 @@ namespace FiyiPOS.Areas.FiyiPOS.PuntoDeVenta.ReturnSaleBack.Repositories
 
                     await db.InventoryMovement.AddAsync(new InventoryMovement
                     {
+                        StoreId      = product.StoreId,
                         ProductId    = d.ProductId,
                         SystemUserId = header.SystemUserId,
                         SaleId       = header.SaleId,

@@ -7,7 +7,7 @@ edite el archivo MSBuild. Visite https://go.microsoft.com/fwlink/?LinkID=208121 
   <PropertyGroup>
     <TimeStampOfAssociatedLegacyPublishXmlFile />
     <EncryptedPassword />
-    <History>True|2026-12-13T20:54:41.4587569Z||;True|2026-12-12T13:14:18.8938291-03:00||;True|2026-12-12T11:47:24.5990779-03:00||;True|2026-12-12T11:42:53.1058642-03:00||;False|2026-12-12T08:44:31.8105041-03:00||;False|2026-12-11T17:47:21.6871945-03:00||;False|2026-12-11T17:46:08.6122241-03:00||;</History>
+    <History>True|2026-12-14T14:42:45.2580159Z||;True|2026-12-13T17:54:41.4587569-03:00||;True|2026-12-12T13:14:18.8938291-03:00||;True|2026-12-12T11:47:24.5990779-03:00||;True|2026-12-12T11:42:53.1058642-03:00||;False|2026-12-12T08:44:31.8105041-03:00||;False|2026-12-11T17:47:21.6871945-03:00||;False|2026-12-11T17:46:08.6122241-03:00||;</History>
     <LastFailureDetails />
   </PropertyGroup>
 </Project>
